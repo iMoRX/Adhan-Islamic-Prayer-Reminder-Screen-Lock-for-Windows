@@ -25,7 +25,10 @@
 
   "timing": {
     "warning_minutes_before": 5,
-    "lock_duration_minutes": 10
+    "lock_screen_enabled": false,
+    "lock_duration_minutes": 10,
+    "followup_minutes_after": [5, 10],
+    "_lock_note": "lock_screen_enabled can also be switched from the tray icon menu."
   },
 
   "ui": {

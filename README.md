@@ -5,8 +5,10 @@ _Built with the assistance of __Claude__ by Anthropic._
 A lightweight Windows background application that:
 - Runs silently in the **system tray**
 - Gives a **5-minute heads-up** before each prayer
-- **Locks your entire screen** at prayer time with a non-closable fullscreen overlay
-- The overlay **cannot be dismissed** until a **10-minute countdown** expires
+- Shows a **green prayer-time banner** when the prayer starts
+- Sends **follow-up reminders** 5 and 10 minutes after the adhan ("Have you prayed yet?")
+- An **"I've prayed"** button skips the remaining reminders for that prayer
+- Optional: **locks your entire screen** at prayer time with a fullscreen overlay and a 10-minute countdown (off by default; toggle from the tray menu)
 - A **watchdog process** automatically restarts the app if it is killed
 
 ---
@@ -53,7 +55,13 @@ prayer_reminder/
 
 ### Step 3 — Done!
 Look for the **crescent moon 🌙** icon in your system tray (bottom-right corner).  
-Right-click it to see today's prayer times.
+Right-click it to see today's prayer times, or to switch **Lock screen at prayer time** on or off (the choice is saved to `config.json`).
+
+To see all the banners without waiting for a prayer, run:
+
+```
+python prayer_app.py --preview
+```
 
 ---
 
@@ -62,11 +70,19 @@ Right-click it to see today's prayer times.
 | Time | What Happens |
 |------|-------------|
 | T-5 minutes | A gold notification appears in the top-right corner of your screen |
-| T-0 (Prayer time) | A fullscreen dark overlay appears immediately |
-| T+0 to T+10 min | The overlay counts down 10 minutes — no other windows visible |
-| T+10 min | The screen is released automatically |
+| T-0 (Prayer time) | A green **"It's prayer time"** banner appears at the top centre |
+| T+5 min | Copper banner: "Have you prayed Dhuhr yet? The adhan was 5 minutes ago." |
+| T+10 min | Same reminder: "The adhan was 10 minutes ago." |
 
-### The Lock Screen
+The prayer-time and follow-up banners have two buttons:
+- **✓ I've prayed** — closes the banner and skips the remaining reminders for that prayer
+- **Close** — closes just this banner; the next reminder still comes
+
+A newer banner replaces the previous one for the same prayer, so they don't pile up.
+
+### The Lock Screen (optional, off by default)
+Turn it on from the tray menu (**Lock screen at prayer time**) or with `"lock_screen_enabled": true` in `config.json`.
+When it is on, the fullscreen lock replaces the prayer-time banner, and follow-ups that fall while it is up are skipped.
 - **Fullscreen** — covers everything
 - **Always on top** — no window can appear above it
 - **Alt-F4 blocked** — cannot be closed with keyboard shortcuts
@@ -98,10 +114,15 @@ Edit `config.json` to change your location or calculation method:
   },
   "timing": {
     "warning_minutes_before": 5,
-    "lock_duration_minutes": 10
+    "lock_screen_enabled": false,
+    "lock_duration_minutes": 10,
+    "followup_minutes_after": [5, 10]
   }
 }
 ```
+
+- `lock_screen_enabled` — fullscreen lock at prayer time (`false` by default)
+- `followup_minutes_after` — when the "Have you prayed yet?" reminders appear; use `[]` to turn them off
 
 ### Available Calculation Methods
 | Method | Used By |
