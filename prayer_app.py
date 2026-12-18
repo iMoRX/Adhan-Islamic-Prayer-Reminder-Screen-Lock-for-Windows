@@ -420,7 +420,7 @@ class PrayerLockScreen:
                            font=("Georgia", 32, "bold"),
                            fill="#ffffff", anchor="center")
         canvas.create_text(W//2, H//2 + 80,
-                           text=ar("وَأَقِيمُوا الصَّلَاةَ  •  Establish the Prayer"),
+                           text=" الصَّلَاةَ وَأَقِيمُوا •  Establish the Prayer",
                            font=("Georgia", 16),
                            fill="#c9a84c", anchor="center")
 
@@ -437,7 +437,7 @@ class PrayerLockScreen:
         self._draw_background(canvas, W, H)
 
         canvas.create_text(W//2, 80,
-                           text=ar("الصَّلَاةُ خَيْرٌ مِنَ النَّوْمِ"),
+                           text=" النَّوْم مِنَ خَيْرٌ ِالصَّلَاةُ",
                            font=("Georgia", 28, "italic"),
                            fill="#c9a84c", anchor="center")
         canvas.create_text(W//2, 130,
@@ -453,7 +453,7 @@ class PrayerLockScreen:
                            font=("Georgia", 42, "bold"),
                            fill="#ffffff", anchor="center")
         canvas.create_text(W//2, 415,
-                           text=ar("وَأَقِيمُوا الصَّلَاةَ  •  Establish the Prayer"),
+                           text="الصَّلَاةَ وَأَقِيمُوا  •  Establish the Prayer",
                            font=("Georgia", 18),
                            fill="#c9a84c", anchor="center")
         canvas.create_line(W//2 - 300, 445, W//2 + 300, 445,
