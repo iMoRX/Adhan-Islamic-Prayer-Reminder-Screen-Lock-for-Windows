@@ -108,6 +108,38 @@ def save_config_value(section, key, value):
 
 CONFIG = load_config()
 
+
+# ─────────────────────────────────────────────
+#  ARABIC TEXT FOR TKINTER
+# ─────────────────────────────────────────────
+
+import re as _re
+_ARABIC_RE = _re.compile("[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]")
+
+
+def ar(text):
+    """
+    Tk shapes the letters of each Arabic word correctly but lays the words
+    out left-to-right, so a phrase reads backwards on screen.
+    Write every phrase in normal reading order and pass it through ar():
+    the words of each Arabic run are reversed so Tk shows them right-to-left.
+    Latin text and separators such as "•" are left where they are.
+    """
+    parts = _re.split(r"(\s+)", text)      # words at even indices, spaces at odd
+    out, i = [], 0
+    while i < len(parts):
+        if i % 2 == 0 and _ARABIC_RE.search(parts[i]):
+            j = i
+            # extend over "space, Arabic word" pairs
+            while j + 2 < len(parts) and _ARABIC_RE.search(parts[j + 2]):
+                j += 2
+            out.extend(reversed(parts[i:j + 1]))
+            i = j + 1
+        else:
+            out.append(parts[i])
+            i += 1
+    return "".join(out)
+
 try:
     import tkinter as tk
     from tkinter import ttk, messagebox
@@ -388,7 +420,7 @@ class PrayerLockScreen:
                            font=("Georgia", 32, "bold"),
                            fill="#ffffff", anchor="center")
         canvas.create_text(W//2, H//2 + 80,
-                           text=" الصَّلَاةَ وَأَقِيمُوا •  Establish the Prayer",
+                           text=ar("وَأَقِيمُوا الصَّلَاةَ  •  Establish the Prayer"),
                            font=("Georgia", 16),
                            fill="#c9a84c", anchor="center")
 
@@ -405,7 +437,7 @@ class PrayerLockScreen:
         self._draw_background(canvas, W, H)
 
         canvas.create_text(W//2, 80,
-                           text=" النَّوْم مِنَ خَيْرٌ ِالصَّلَاةُ",
+                           text=ar("الصَّلَاةُ خَيْرٌ مِنَ النَّوْمِ"),
                            font=("Georgia", 28, "italic"),
                            fill="#c9a84c", anchor="center")
         canvas.create_text(W//2, 130,
@@ -421,7 +453,7 @@ class PrayerLockScreen:
                            font=("Georgia", 42, "bold"),
                            fill="#ffffff", anchor="center")
         canvas.create_text(W//2, 415,
-                           text="الصَّلَاةَ وَأَقِيمُوا  •  Establish the Prayer",
+                           text=ar("وَأَقِيمُوا الصَّلَاةَ  •  Establish the Prayer"),
                            font=("Georgia", 18),
                            fill="#c9a84c", anchor="center")
         canvas.create_line(W//2 - 300, 445, W//2 + 300, 445,
@@ -867,7 +899,7 @@ class PrayerDaemon:
             name, "prayer_time",
             title="🕌  It's prayer time",
             message=f"Time for {name} prayer",
-            subtitle="حَيَّ عَلَى الصَّلَاةِ  •  Come to prayer",
+            subtitle=ar("حَيَّ عَلَى الصَّلَاةِ  •  Come to prayer"),
             on_prayed=lambda: self.mark_prayed(name, day),
             should_close=self._new_banner_id(name, day),
         )
