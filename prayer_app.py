@@ -1,6 +1,10 @@
 """
 Prayer Reminder - Main Application
-Runs in system tray, shows warnings, and locks screen at prayer time.
+Runs in system tray, shows a heads-up before each prayer, a prayer-time
+banner when it starts, and follow-up reminders afterwards.
+The fullscreen lock at prayer time is optional (off by default).
+
+Run with --preview to see every banner in quick succession.
 """
 
 import sys
@@ -46,11 +50,13 @@ def load_config():
         },
         "timing": {
             "warning_minutes_before": 5,
-            "lock_duration_minutes": 10
+            "lock_screen_enabled": False,
+            "lock_duration_minutes": 10,
+            "followup_minutes_after": [5, 10]
         }
     }
 
-    config_path = Path(__file__).parent / "config.json"
+    config_path = get_config_path()
     if config_path.exists():
         try:
             with open(config_path, "r", encoding="utf-8") as f:
@@ -70,6 +76,35 @@ def load_config():
         logging.warning(f"config.json not found at {config_path}. Using defaults.")
 
     return defaults
+
+def get_config_path():
+    """config.json lives next to the script, or next to the .exe when frozen."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).parent / "config.json"
+    return Path(__file__).parent / "config.json"
+
+
+def save_config_value(section, key, value):
+    """
+    Update one setting in config.json, keeping every other key as it is.
+    Returns True on success.
+    """
+    config_path = get_config_path()
+    try:
+        data = {}
+        if config_path.exists():
+            with open(config_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        data.setdefault(section, {})[key] = value
+        with open(config_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        logging.info(f"Saved {section}.{key} = {value} to {config_path}")
+        return True
+    except Exception as e:
+        logging.error(f"Failed to save {section}.{key} to config.json: {e}")
+        return False
+
 
 CONFIG = load_config()
 
@@ -568,6 +603,129 @@ class WarningWindow:
 
 
 # ─────────────────────────────────────────────
+#  PRAYER-TIME & FOLLOW-UP BANNERS
+# ─────────────────────────────────────────────
+
+class PrayerBanner:
+    """
+    Banner shown AT prayer time ("prayer_time" style, green) and after it
+    ("followup" style, copper). Built like WarningWindow — its own Tk root
+    on its own thread — but larger, top-centre, and it stays until closed.
+
+    Buttons:
+      • "I've prayed" → calls on_prayed(): skips the remaining reminders
+      • "Close"       → closes only this banner; later reminders still come
+
+    should_close() is polled every second so the banner closes itself when
+    the user marks the prayer as done from another banner, or when a newer
+    reminder for the same prayer replaces it.
+    """
+
+    STYLES = {
+        "prayer_time": {
+            "bg":     "#0b2a1e",   # deep green
+            "border": "#2ecc71",   # emerald
+            "accent": "#2ecc71",
+            "muted":  "#8fc9a8",
+            "W": 560, "H": 200,
+        },
+        "followup": {
+            "bg":     "#2a160b",   # dark copper
+            "border": "#e67e22",   # orange
+            "accent": "#f0a04b",
+            "muted":  "#c9a184",
+            "W": 520, "H": 185,
+        },
+    }
+
+    MAX_SECONDS = 5 * 60   # never linger longer than this
+
+    def __init__(self, prayer_name, style, title, message, subtitle,
+                 on_prayed, should_close=None):
+        self.prayer_name  = prayer_name
+        self.style        = self.STYLES[style]
+        self.title        = title
+        self.message      = message
+        self.subtitle     = subtitle
+        self.on_prayed    = on_prayed
+        self.should_close = should_close or (lambda: False)
+        threading.Thread(target=self._show, daemon=True).start()
+
+    def _show(self):
+        st = self.style
+        root = tk.Tk()
+        root.overrideredirect(True)
+        root.attributes("-topmost", True)
+        root.attributes("-alpha", 0.97)
+        root.configure(bg=st["bg"])
+
+        W, H = st["W"], st["H"]
+        x = (root.winfo_screenwidth() - W) // 2
+        y = 30
+        root.geometry(f"{W}x{H}+{x}+{y}")
+
+        # Thick coloured border (the pre-prayer one is a thin gold line)
+        frame = tk.Frame(root, bg=st["border"], padx=4, pady=4)
+        frame.pack(fill="both", expand=True)
+        inner = tk.Frame(frame, bg=st["bg"], padx=18, pady=12)
+        inner.pack(fill="both", expand=True)
+
+        tk.Label(inner, text=self.title,
+                 font=("Georgia", 15, "bold"),
+                 fg=st["accent"], bg=st["bg"]).pack(anchor="w")
+        tk.Label(inner, text=self.message,
+                 font=("Georgia", 18, "bold"), wraplength=W - 50, justify="left",
+                 fg="#ffffff", bg=st["bg"]).pack(anchor="w", pady=(6, 2))
+        tk.Label(inner, text=self.subtitle,
+                 font=("Georgia", 11),
+                 fg=st["muted"], bg=st["bg"]).pack(anchor="w")
+
+        closed = [False]
+
+        def close():
+            if closed[0]:
+                return
+            closed[0] = True
+            try:
+                root.destroy()
+            except Exception:
+                pass
+
+        def prayed():
+            logging.info(f"User marked {self.prayer_name} as prayed.")
+            try:
+                self.on_prayed()
+            finally:
+                close()
+
+        buttons = tk.Frame(inner, bg=st["bg"])
+        buttons.pack(anchor="e", side="bottom", pady=(8, 0))
+        tk.Button(buttons, text="Close", command=close,
+                  font=("Georgia", 11), relief="flat", cursor="hand2",
+                  bg=st["bg"], fg=st["muted"],
+                  activebackground=st["bg"], activeforeground="#ffffff",
+                  padx=12, pady=4).pack(side="left", padx=(0, 8))
+        tk.Button(buttons, text="✓  I've prayed", command=prayed,
+                  font=("Georgia", 12, "bold"), relief="flat", cursor="hand2",
+                  bg=st["border"], fg="#0a0a0f",
+                  activebackground=st["accent"], activeforeground="#0a0a0f",
+                  padx=16, pady=4).pack(side="left")
+
+        started = time.monotonic()
+
+        def watch():
+            if closed[0]:
+                return
+            if self.should_close() or time.monotonic() - started > self.MAX_SECONDS:
+                close()
+                return
+            root.after(1000, watch)
+
+        watch()
+        root.mainloop()
+
+
+# ─────────────────────────────────────────────
 #  SYSTEM TRAY ICON
 # ─────────────────────────────────────────────
 
@@ -595,14 +753,24 @@ class PrayerDaemon:
         self.prayer_calc = PrayerTimes()
         self.lock_active = False
         self.warned = {}    # track which prayers we've warned about today
-        self.locked = {}    # track which prayers we've locked for today
+        self.locked = {}    # track which prayers we've locked / bannered for today
+        self.followed_up = {}   # track which follow-up reminders were shown
+        self.prayed = set()     # "<date>_<prayer>" the user marked as prayed
+        self.banner_gen = {}    # "<date>_<prayer>" -> id of its newest banner
+        self.state_lock = threading.Lock()
         self.running = True
         self.tray = None
         timing = CONFIG.get("timing", {})
         self.warn_minutes = timing.get("warning_minutes_before", 5)
         self.lock_minutes = timing.get("lock_duration_minutes", 10)
+        self.lock_enabled = bool(timing.get("lock_screen_enabled", False))
+        self.followup_minutes = sorted(
+            int(m) for m in timing.get("followup_minutes_after", [5, 10]) if int(m) > 0
+        )
         # Push lock duration into PrayerLockScreen
         PrayerLockScreen.LOCK_DURATION = self.lock_minutes * 60
+        logging.info(f"Lock screen {'ENABLED' if self.lock_enabled else 'disabled'}; "
+                     f"follow-ups at +{self.followup_minutes} min")
 
     def get_todays_times(self):
         return self.prayer_calc.get_times()
@@ -631,12 +799,32 @@ class PrayerDaemon:
                         logging.info(f"Warning: {name} in ~{self.warn_minutes} minutes")
                         WarningWindow(name, self.warn_minutes)
 
-                    # Lock screen when prayer time hits
+                    # At prayer time: fullscreen lock (if enabled) or prayer-time banner
                     if -30 <= diff <= 30 and lock_key not in self.locked and not self.lock_active:
                         self.locked[lock_key] = True
-                        self.lock_active = True
-                        logging.info(f"Lock screen triggered for {name}")
-                        PrayerLockScreen(name, on_complete=self._on_lock_complete)
+                        if self.lock_enabled:
+                            self.lock_active = True
+                            logging.info(f"Lock screen triggered for {name}")
+                            PrayerLockScreen(name, on_complete=self._on_lock_complete)
+                        else:
+                            logging.info(f"Prayer-time banner for {name}")
+                            self.show_prayer_time_banner(name, today)
+
+                    # Follow-ups N minutes after prayer time, unless already prayed
+                    for minutes in self.followup_minutes:
+                        target = -minutes * 60
+                        fu_key = f"{today}_{name}_followup_{minutes}"
+                        # fire at, or within a minute after, the mark
+                        if (target - 60 <= diff <= target
+                                and fu_key not in self.followed_up):
+                            self.followed_up[fu_key] = True
+                            if self.has_prayed(name, today):
+                                logging.info(f"Skipping +{minutes} min follow-up for {name}: already prayed")
+                            elif self.lock_active:
+                                logging.info(f"Skipping +{minutes} min follow-up for {name}: lock screen is up")
+                            else:
+                                logging.info(f"Follow-up +{minutes} min for {name}")
+                                self.show_followup_banner(name, today, minutes)
 
             except Exception as e:
                 logging.error(f"Check loop error: {e}")
@@ -646,6 +834,64 @@ class PrayerDaemon:
     def _on_lock_complete(self):
         self.lock_active = False
         logging.info("Lock screen completed.")
+
+    # ── "I've prayed" tracking & banners ──────────────────────
+
+    @staticmethod
+    def _prayer_key(name, day):
+        return f"{day}_{name}"
+
+    def has_prayed(self, name, day):
+        with self.state_lock:
+            return self._prayer_key(name, day) in self.prayed
+
+    def mark_prayed(self, name, day):
+        with self.state_lock:
+            self.prayed.add(self._prayer_key(name, day))
+        logging.info(f"{name} marked as prayed; remaining reminders skipped.")
+
+    def _new_banner_id(self, name, day):
+        """Register a new banner for this prayer; older ones will close."""
+        key = self._prayer_key(name, day)
+        with self.state_lock:
+            self.banner_gen[key] = self.banner_gen.get(key, 0) + 1
+            gen = self.banner_gen[key]
+
+        def should_close():
+            with self.state_lock:
+                return key in self.prayed or self.banner_gen.get(key) != gen
+        return should_close
+
+    def show_prayer_time_banner(self, name, day):
+        PrayerBanner(
+            name, "prayer_time",
+            title="🕌  It's prayer time",
+            message=f"Time for {name} prayer",
+            subtitle="حَيَّ عَلَى الصَّلَاةِ  •  Come to prayer",
+            on_prayed=lambda: self.mark_prayed(name, day),
+            should_close=self._new_banner_id(name, day),
+        )
+
+    def show_followup_banner(self, name, day, minutes):
+        PrayerBanner(
+            name, "followup",
+            title="⏰  Gentle reminder",
+            message=f"Have you prayed {name} yet?",
+            subtitle=f"The adhan was {minutes} minutes ago.",
+            on_prayed=lambda: self.mark_prayed(name, day),
+            should_close=self._new_banner_id(name, day),
+        )
+
+    def toggle_lock_screen(self, icon=None, item=None):
+        self.lock_enabled = not self.lock_enabled
+        CONFIG.setdefault("timing", {})["lock_screen_enabled"] = self.lock_enabled
+        save_config_value("timing", "lock_screen_enabled", self.lock_enabled)
+        logging.info(f"Lock screen {'ENABLED' if self.lock_enabled else 'disabled'} from tray menu")
+        if icon is not None:
+            try:
+                icon.update_menu()
+            except Exception:
+                pass
 
     def build_menu(self):
         def show_times(icon, item):
@@ -673,6 +919,9 @@ class PrayerDaemon:
 
         return pystray.Menu(
             pystray.MenuItem("🕌 Prayer Times Today", show_times),
+            pystray.MenuItem("Lock screen at prayer time",
+                             self.toggle_lock_screen,
+                             checked=lambda item: self.lock_enabled),
             pystray.MenuItem("Quit", quit_app),
         )
 
@@ -692,6 +941,32 @@ class PrayerDaemon:
         self.tray.run()
 
 
-if __name__ == "__main__":
+def run_preview(gap_seconds=8):
+    """
+    Show every banner in quick succession so they can be checked without
+    waiting for a real prayer time:  python prayer_app.py --preview
+    Press "I've prayed" on any banner to see the later ones being skipped.
+    """
     daemon = PrayerDaemon()
-    daemon.run()
+    name, today = "Dhuhr", datetime.date.today()
+
+    WarningWindow(name, daemon.warn_minutes)
+    time.sleep(gap_seconds)
+    daemon.show_prayer_time_banner(name, today)
+    for minutes in daemon.followup_minutes:
+        time.sleep(gap_seconds)
+        if daemon.has_prayed(name, today):
+            print(f"Skipped +{minutes} min follow-up (marked as prayed).")
+            continue
+        daemon.show_followup_banner(name, today, minutes)
+    # Leave the last banner up until it is closed
+    while threading.active_count() > 1:
+        time.sleep(0.5)
+
+
+if __name__ == "__main__":
+    if "--preview" in sys.argv:
+        run_preview()
+    else:
+        daemon = PrayerDaemon()
+        daemon.run()
